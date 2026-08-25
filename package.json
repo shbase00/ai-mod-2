@@ -1,0 +1,31 @@
+{
+  "name": "twinkle-ai-community-manager",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "description": "AI-powered Discord community manager with selective replies, durable per-member memory, trusted knowledge, spam-link moderation, scheduling, and analytics. ACO is handled by a separate service.",
+  "engines": {
+    "node": ">=24.17.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/src/index.js",
+    "migrate": "node dist/src/db/migrate.js",
+    "register": "node dist/src/discord/registerCommands.js",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "discord.js": "14.27.0",
+    "dotenv": "17.2.0",
+    "openai": "7.4.0",
+    "pg": "8.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.0.0",
+    "@types/pg": "8.15.0",
+    "typescript": "5.9.3",
+    "tsx": "4.20.0"
+  }
+}
