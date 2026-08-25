@@ -335,3 +335,24 @@ assert.equal(looksLikeLowValueAcknowledgement('nice'), true);
 assert.equal(looksLikeLowValueAcknowledgement('😂'), true);
 assert.equal(looksLikeLowValueAcknowledgement('🔥'), true);
 assert.equal(looksLikeLowValueAcknowledgement('yeah but when is mint?'), false);
+
+
+import { acoBoundaryReply, isAcoOperationalContext, isAcoOperationRequest, shouldRedirectAcoOperation } from '../src/core/acoBoundary.js';
+
+test('AI Mod refuses ACO operations instead of offering to relay them',()=>{
+  assert.equal(isAcoOperationRequest('can you open an aco request for this collection test'),true);
+  assert.equal(isAcoOperationRequest('ممكن تعمل ACO request للكولكشن ده'),true);
+  assert.equal(isAcoOperationRequest('what does ACO mean?'),false);
+  assert.equal(isAcoOperationalContext("sure, send me the OpenSea collection link and I'll pass it to the ACO service"),true);
+  assert.match(acoBoundaryReply().toLowerCase(),/use \*\*request aco\*\* there/);
+  assert.match(acoBoundaryReply().toLowerCase(),/can't create, submit, forward, or relay/);
+});
+
+test('a bare OpenSea link after ACO operational context is redirected to the ACO Service panel',()=>{
+  const link='https://opensea.io/collection/rh-bandits/overview';
+  assert.equal(shouldRedirectAcoOperation(link,["send me the OpenSea collection link and I'll pass it to the ACO service"]),true);
+  assert.equal(shouldRedirectAcoOperation('did you do it?',["send me the OpenSea collection link and I'll pass it to the ACO service"]),true);
+  assert.equal(shouldRedirectAcoOperation('خلص؟',["send me the OpenSea collection link and I'll pass it to the ACO service"]),true);
+  assert.equal(shouldRedirectAcoOperation(link,['check the floor on this collection']),false);
+  assert.equal(shouldRedirectAcoOperation(`what is the floor for ${link}`,['we discussed an ACO yesterday']),false);
+});

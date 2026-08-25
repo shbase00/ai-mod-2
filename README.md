@@ -1,4 +1,4 @@
-# Twinkle AI Mod v1.2.1 — ACO Split
+# Twinkle AI Mod v1.2.2 — ACO Split
 
 This release removes the ACO runtime from Shaky. The standalone **ACO Service** bot now owns all ACO requests, submissions, stage timing, private-key handling, owner controls, and settlements.
 

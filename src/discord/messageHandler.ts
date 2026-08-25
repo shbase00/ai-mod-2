@@ -15,6 +15,7 @@ import { MessageReferenceRepository } from '../repositories/messageReferenceRepo
 import { searchableMessageText } from '../core/messageText.js';
 import { ModerationService } from '../services/moderationService.js';
 import { RaidService } from '../services/raidService.js';
+import { isAcoOperationRequest } from '../core/acoBoundary.js';
 
 const settings=new SettingsRepository();const analytics=new AnalyticsRepository();const trusted=new TrustedTeamService(settings);const knowledge=new KnowledgeService();const escalation=new TeamEscalationService(settings,undefined,knowledge,trusted);const teamActions=new TaskIntentService();const participation=new ParticipationService(settings);const conversations=new ConversationService(undefined,undefined,knowledge,escalation,settings);const engagement=new EngagementService(settings);const references=new MessageReferenceRepository();const moderation=new ModerationService(undefined,trusted);const raids=new RaidService();
 
@@ -41,17 +42,18 @@ export async function handleMessage(message:Message):Promise<void>{
 
   const memberType=await trusted.classify(message.member);
   const memberTrusted=await trusted.isTrusted(message.member);
+  const acoOperational=isAcoOperationRequest(message.content);
   // Identity and authority are deliberately separate. A TEAM role tells Whale who the
   // speaker is, but only TRUSTED authority may create official knowledge or execute
   // privileged operational flows.
-  if(memberTrusted){const searchable=searchableMessageText(message);if(searchable)await references.add({guildId:message.guildId,channelId:message.channelId,messageId:message.id,userId:message.author.id,content:searchable,kind:'trusted_team',sourceCreatedAt:message.createdAt,sourceRoleIds:[...message.member.roles.cache.keys()],sourceIsOwner:message.author.id===guild.ownerId}).catch(()=>undefined);else await references.remove(message.id).catch(()=>undefined);}
+  if(memberTrusted&&!acoOperational){const searchable=searchableMessageText(message);if(searchable)await references.add({guildId:message.guildId,channelId:message.channelId,messageId:message.id,userId:message.author.id,content:searchable,kind:'trusted_team',sourceCreatedAt:message.createdAt,sourceRoleIds:[...message.member.roles.cache.keys()],sourceIsOwner:message.author.id===guild.ownerId}).catch(()=>undefined);else await references.remove(message.id).catch(()=>undefined);}
   await analytics.upsertMember(message.guildId,message.author.id,memberType,message.member.joinedAt??undefined);await analytics.recordMessage(message.guildId,message.author.id,isMeaningfulMessage(message.content),looksSpammy(message.content),!!message.reference?.messageId);await conversations.record(message,false);
 
   if(message.reference?.messageId&&memberType==='COMMUNITY'&&message.content.trim().length>=20){try{const parent=await message.channel.messages.fetch(message.reference.messageId);if(/[?؟]/u.test(parent.content)&&isMeaningfulMessage(message.content))await analytics.recordHelpful(message.guildId,message.author.id);}catch{/* unavailable */}}
   if(await escalation.maybeResolve(message,message.client))return;
 
   let handledTeamAction=false;
-  if(memberTrusted){
+  if(memberTrusted&&!acoOperational){
     try{if(await raids.maybePrepare(message))return;}catch(error){log('error','raid_setup_failed',{guildId:message.guildId,messageId:message.id,error:error instanceof Error?error.message:String(error)});}
     try{handledTeamAction=await teamActions.handleTrusted(message,message.member);}catch(error){log('error','team_action_failed',{guildId:message.guildId,messageId:message.id,error:error instanceof Error?error.message:String(error)});}
     try{await engagement.maybePromote(message);}catch(error){log('warn','engagement_promotion_failed',{guildId:message.guildId,messageId:message.id,error:error instanceof Error?error.message:String(error)});}
@@ -88,6 +90,10 @@ export async function handleMessageUpdate(message:Message):Promise<void>{
   if(message.content.trim())await conversations.updateContent(message.guildId,message.id,message.content).catch(()=>undefined);else await conversations.removeMessage(message.guildId,message.id).catch(()=>undefined);
 
   const memberTrusted=await trusted.isTrusted(member);
+  if(memberTrusted&&isAcoOperationRequest(message.content)){
+    await Promise.allSettled([references.remove(message.id),knowledge.retractSourceMessage(message.guildId,message.id)]);
+    return;
+  }
   if(!memberTrusted){
     // If authority was removed after the original message was learned, an edit by that
     // now-untrusted member must not leave the old statement active as official truth.

@@ -7,6 +7,7 @@ import { log } from '../core/logger.js';
 import { MessageReferenceRepository } from '../repositories/messageReferenceRepository.js';
 import { searchableMessageText, botPublishedReferenceKind } from '../core/messageText.js';
 import { scopedGuilds } from '../core/guildScope.js';
+import { isAcoOperationRequest } from '../core/acoBoundary.js';
 
 interface BackfillState {next_before_message_id:string|null;completed:boolean;latest_seen_message_id:string|null}
 
@@ -58,6 +59,7 @@ export class HistoryBackfillService {
       if(message.author.bot)continue;
       let member=message.member;if(!member)member=await guild.members.fetch(message.author.id).catch(()=>null);
       if(!member||!(await this.trusted.isTrusted(member)))continue;
+      if(isAcoOperationRequest(message.content))continue;
       references.push({guildId:guild.id,channelId:message.channelId,messageId:message.id,userId:message.author.id,content:searchable,kind:'trusted_team',sourceCreatedAt:message.createdAt,sourceRoleIds:[...member.roles.cache.keys()],sourceIsOwner:message.author.id===guild.ownerId});
       if(message.content.trim()&&this.knowledge.shouldExtract(message.content))candidates.push(message);
     }
