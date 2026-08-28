@@ -1,6 +1,6 @@
 {
   "name": "twinkle-ai-community-manager",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "AI-powered Discord community manager with selective replies, durable per-member memory, trusted knowledge, spam-link moderation, scheduling, and analytics. ACO is handled by a separate service.",
