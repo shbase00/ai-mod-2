@@ -14,12 +14,13 @@ import { looksLikeMemoryRecall, memorySearchTerms } from '../core/replyIntent.js
 import { ExternalContextService } from './externalContextService.js';
 import { TrustedTeamService, type MemberIdentity } from './trustedTeamService.js';
 import { acoBoundaryReply, isAcoOperationalContext, shouldRedirectAcoOperation } from '../core/acoBoundary.js';
+import { ServerAnalysisService } from './serverAnalysisService.js';
 
 interface QuestionClass {official_project_question:boolean;needs_current_web:boolean;confidence:number}
 interface ReplyContext {userId:string;username:string;content:string;identity:MemberIdentity}
 
 export class ConversationService {
-  constructor(private readonly ai=new AIService(),private readonly conversations=new ConversationRepository(),private readonly knowledge=new KnowledgeService(),private readonly escalation=new TeamEscalationService(),private readonly settings=new SettingsRepository(),private readonly references=new MessageReferenceRepository(),private readonly external=new ExternalContextService(),private readonly trusted=new TrustedTeamService(settings)){}
+  constructor(private readonly ai=new AIService(),private readonly conversations=new ConversationRepository(),private readonly knowledge=new KnowledgeService(),private readonly escalation=new TeamEscalationService(),private readonly settings=new SettingsRepository(),private readonly references=new MessageReferenceRepository(),private readonly external=new ExternalContextService(),private readonly trusted=new TrustedTeamService(settings),private readonly analysis=new ServerAnalysisService(settings)){} 
 
   async record(message:Message,isBot=false):Promise<void>{
     if(!message.guildId||!message.content.trim()) return;
@@ -125,6 +126,13 @@ ${message.content}`,maxOutputTokens:120});}catch{/* deterministic fallback */}
     // the member did not mention/reply to it. Keep this path intentionally tiny so a simple
     // gm / صباح الخير never triggers knowledge lookup, web research, or team escalation.
     if(looksLikeStandaloneRoomGreeting(message.content))return this.roomGreetingReply(message,botName);
+
+    const analysis=await this.analysis.answerIfApplicable(message);
+    if(analysis?.text){
+      const sent=await this.send(message,analysis.text,true);
+      await this.recordSent(message,sent,true);
+      return sent?'replied':'none';
+    }
 
     // Understand deterministic link/platform semantics before deciding that an unknown NFT
     // noun is a server/project fact. Include the current member's recent thread so a short

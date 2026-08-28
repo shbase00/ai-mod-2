@@ -61,7 +61,7 @@ export class HistoryBackfillService {
       if(!member||!(await this.trusted.isTrusted(member)))continue;
       if(isAcoOperationRequest(message.content))continue;
       references.push({guildId:guild.id,channelId:message.channelId,messageId:message.id,userId:message.author.id,content:searchable,kind:'trusted_team',sourceCreatedAt:message.createdAt,sourceRoleIds:[...member.roles.cache.keys()],sourceIsOwner:message.author.id===guild.ownerId});
-      if(message.content.trim()&&this.knowledge.shouldExtract(message.content))candidates.push(message);
+      if(message.content.trim()&&(this.knowledge.shouldExtract(message.content)||message.author.id===guild.ownerId))candidates.push(message);
     }
     if(references.length)await this.references.addMany(references).catch(error=>log('warn','history_reference_index_failed',{guildId:guild.id,error:error instanceof Error?error.message:String(error)}));
     // Extraction failure must NOT advance the channel cursor. Let it bubble to the tick

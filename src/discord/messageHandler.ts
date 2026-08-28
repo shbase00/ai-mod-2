@@ -101,7 +101,7 @@ export async function handleMessageUpdate(message:Message):Promise<void>{
     return;
   }
   const searchable=searchableMessageText(message);if(searchable)await references.add({guildId:message.guildId,channelId:message.channelId,messageId:message.id,userId:message.author.id,content:searchable,kind:'trusted_team',sourceCreatedAt:message.createdAt,sourceRoleIds:[...member.roles.cache.keys()],sourceIsOwner:message.author.id===guild.ownerId}).catch(()=>undefined);else await references.remove(message.id).catch(()=>undefined);
-  if(message.content.trim()&&knowledge.shouldExtract(message.content)){
+  if(message.content.trim()&&(knowledge.shouldExtract(message.content)||message.author.id===guild.ownerId)){
     const editStartedAt=new Date();
     try{await knowledge.extractTrusted(message);await knowledge.retractSourceEntriesNotRefreshedSince(message.guildId,message.id,editStartedAt);}catch(error){log('warn','trusted_knowledge_edit_extract_failed',{guildId:message.guildId,messageId:message.id,error:error instanceof Error?error.message:String(error)});}
   }else{

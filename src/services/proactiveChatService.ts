@@ -8,6 +8,7 @@ import { log } from '../core/logger.js';
 import { stripDiscordJumpLinks } from '../core/discordLinks.js';
 import { looksLikeGreeting } from '../core/conversationSignals.js';
 import { scopedGuilds } from '../core/guildScope.js';
+import { writePolicyForChannel } from '../core/channelPolicy.js';
 
 const lastCheck=new Map<string,number>();
 const DAILY_PROACTIVE_CAP=2;
@@ -60,6 +61,9 @@ export class ProactiveChatService {
         try{
           const channel=await this.client.channels.fetch(channelId);
           if(!channel?.isTextBased() || !channel.isSendable() || !('messages' in channel)) continue;
+          const channelAny=channel as any;
+          const policy=writePolicyForChannel({name:channelAny?.name??null,topic:channelAny?.topic??null,configuredKinds:['AI_WRITE']});
+          if(!policy.proactive) continue;
           const fetched=await (channel as GuildTextBasedChannel).messages.fetch({limit:24});
           const messages=[...fetched.values()].sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
           const humans=messages.filter(m=>!m.author.bot && m.content.trim());

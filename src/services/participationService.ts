@@ -6,6 +6,7 @@ import { isBotCapabilityQuestion } from '../core/capabilities.js';
 import { AIService } from './aiService.js';
 import { explicitlyNotForBot, looksLikeDirectNameCall, looksLikeDirectRequest } from '../core/replyIntent.js';
 import { SocialStateRepository } from '../repositories/socialStateRepository.js';
+import { writePolicyForChannel } from '../core/channelPolicy.js';
 
 interface AddressClass {addressed_to_bot:boolean;confidence:number;reason:string}
 
@@ -35,8 +36,11 @@ export class ParticipationService {
 
   async shouldReply(message:Message,options:{explicitServiceIntent?:boolean}={}):Promise<boolean>{
     if(!message.guildId || message.author.bot || !message.content.trim()) return false;
-    const writeChannels=await this.settings.getChannels(message.guildId,'AI_WRITE');
-    if(!writeChannels.includes(message.channelId)) return false;
+    const configured=await this.settings.getAllChannels(message.guildId);
+    const configuredKinds=Object.entries(configured).filter(([,ids])=>ids.includes(message.channelId)).map(([kind])=>kind as any);
+    const channelAny=message.channel as any;
+    const policy=writePolicyForChannel({name:channelAny?.name??null,topic:channelAny?.topic??null,configuredKinds});
+    if(policy.reactiveMode==='none') return false;
 
     const guild=await this.settings.getGuild(message.guildId);
     const botName=String(guild?.bot_display_name??'Shaky');
@@ -70,18 +74,22 @@ export class ParticipationService {
       }catch{/* unavailable */}
     }
 
+    const socialChannel=policy.reactiveMode==='social';
+    const assistantChannel=policy.reactiveMode==='assistant';
+    const explicitOnly=policy.reactiveMode==='explicit_only';
+
     const otherMentions=[...message.mentions.users.values()].filter(u=>u.id!==message.client.user.id&&!u.bot);
     if(otherMentions.length>0)return false;
 
     // Self/meta questions are handled from the built-in capability profile, but only after
     // human-targeting guards have run so they cannot hijack another conversation.
-    if(capability)return true;
+    if(capability)return !explicitOnly || mentioned || directNameCall || !!message.reference?.messageId;
 
     // Explicit operational service intents are not treated as ordinary social chatter.
     // They do not need a Discord reply/mention and must not be sent through the
     // conservative AI addressing classifier. Human-to-human reply/mention guards above
     // still win, so this cannot hijack another person's conversation.
-    if(options.explicitServiceIntent)return true;
+    if(options.explicitServiceIntent)return !explicitOnly || mentioned || directNameCall || !!message.reference?.messageId;
 
     const question=looksLikeQuestion(message.content);
     const roomGreeting=looksLikeStandaloneRoomGreeting(message.content);
@@ -91,8 +99,12 @@ export class ParticipationService {
     // 2) simple room greetings such as gm / good morning / صباح الخير / مساء الخير can get a short social reply.
     // Replies to another human and messages mentioning another human were already rejected above,
     // so these exceptions cannot hijack a human-to-human reply chain.
-    if(question)return true;
+    if(question){
+      if(explicitOnly) return mentioned||directNameCall||!!message.reference?.messageId;
+      return true;
+    }
     if(roomGreeting){
+      if(!socialChannel) return false;
       // A room full of people saying gm should not make Whale answer every single line.
       // Keep the behavior, but pace it so the bot feels social rather than automated.
       // Persist the room-greeting cooldown so a deploy/restart or another replica
@@ -117,8 +129,10 @@ export class ParticipationService {
     // Outside an existing bot/member thread, only a question or request-like message is
     // ambiguous enough to classify. Ordinary statements, greetings, jokes and reactions
     // are room chat and stay silent unless the bot was explicitly named/mentioned.
-    if(!continuing&&!question&&!directRequest&&!named)return false;
+    if(!continuing&&!question&&!directRequest&&!named) return false;
 
+    if(explicitOnly&&!continuing&&!mentioned&&!directNameCall&&!named) return false;
+    if(!socialChannel && !assistantChannel && !explicitOnly) return false;
     return this.ambiguousAddressDecision(message,botName,continuing);
   }
 

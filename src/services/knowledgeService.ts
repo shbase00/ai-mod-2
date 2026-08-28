@@ -15,6 +15,19 @@ interface HistoryExtractedFacts {facts:HistoryFact[]}
 
 export class KnowledgeService {
   constructor(private readonly repo=new KnowledgeRepository(),private readonly ai=new AIService()){}
+
+  private async shouldExtractTrustedMessage(message:Message):Promise<boolean>{
+    if(this.shouldExtract(message.content))return true;
+    const isOwner=message.author.id===message.guild?.ownerId;
+    if(!isOwner)return false;
+    const text=message.content.trim();
+    if(!isMeaningfulMessage(text)||text.length<16)return false;
+    try{
+      const result=await this.ai.structured<{extract:boolean;confidence:number}>({guildId:message.guildId!,requestType:'owner_message_extract_gate',name:'owner_message_extract_gate',instructions:'Decide whether this server owner message contains reusable official server/project information, clarification, correction, policy, requirement, schedule, link, role/access rule, collaboration/mint detail, or another fact that members may reasonably ask about later. Casual jokes, reactions, pure social chat, or one-off banter are false. Be slightly recall-friendly: if uncertain between false and a potentially useful official clarification, prefer true only at moderate/high confidence.',input:message.content,schema:{type:'object',properties:{extract:{type:'boolean'},confidence:{type:'number'}},required:['extract','confidence'],additionalProperties:false},maxOutputTokens:80});
+      return result.extract&&Number(result.confidence)>=0.62;
+    }catch{return false;}
+  }
+
   async retractSourceMessage(guildId:string,messageId:string):Promise<void>{await this.repo.retractBySourceMessage(guildId,messageId);}
   async retractSourceEntriesNotRefreshedSince(guildId:string,messageId:string,since:Date):Promise<void>{await this.repo.retractSourceEntriesNotRefreshedSince(guildId,messageId,since);}
 
@@ -60,7 +73,7 @@ export class KnowledgeService {
   private factSchema(){return {type:'object',properties:{facts:{type:'array',items:{type:'object',properties:{category:{type:'string'},subject:{type:['string','null']},fact_key:{type:['string','null']},entity_name:{type:['string','null']},content:{type:'string'},keywords:{type:'array',items:{type:'string'}},valid_until_iso:{type:['string','null']}},required:['category','subject','fact_key','entity_name','content','keywords','valid_until_iso'],additionalProperties:false}}},required:['facts'],additionalProperties:false} as const;}
 
   async extractTrusted(message:Message):Promise<number>{
-    if(!message.guildId||!this.shouldExtract(message.content))return 0;
+    if(!message.guildId||!(await this.shouldExtractTrustedMessage(message)))return 0;
     const result=await this.ai.structured<ExtractedFacts>({guildId:message.guildId,requestType:'knowledge_extraction',name:'official_knowledge',instructions:`Extract reusable official facts from this trusted team message. Server/community name: ${message.guild?.name??'this server'}. If it is about this server/community itself, entity_name=null. If it clearly concerns another named collection/project/mint (for example an external client mint), set entity_name to that exact project/collection name so its mint_date/price/etc never overwrites server facts. Preserve exact dates, numbers, URLs, prices, limits and conditions. A statement that something is not decided yet, not confirmed yet, TBA, or لسه مش محددين is itself a reusable official fact: preserve the undecided state and any candidate options exactly; never choose one of the options. fact_key is a stable lowercase identifier only for replaceable facts. For temporary facts (live now, raid active, giveaway deadline), set valid_until_iso when an expiry/deadline can be inferred from the message and source time. Do not invent. Return no facts for jokes/opinions/speculation. Source time: ${message.createdAt.toISOString()}.`,input:message.content,schema:this.factSchema(),maxOutputTokens:650});
     let saved=0;const audience=this.audienceForMessage(message);
     for(const fact of result.facts.slice(0,8)){
