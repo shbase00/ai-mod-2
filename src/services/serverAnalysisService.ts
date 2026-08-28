@@ -75,6 +75,12 @@ function targetMatchers(message:Message):{userId:string;label:string;patterns:Re
 
 function initCounts():TypeCounts{return {GTD:0,WL:0,OG:0,FCFS:0,UNKNOWN:0};}
 
+async function fetchMessagePage(channel:GuildTextBasedChannel,before:string|undefined):Promise<Message<true>[]> {
+  const options=before?{limit:100,before}:{limit:100};
+  const fetched=await channel.messages.fetch(options);
+  return Array.from(fetched.values()).sort((a,b)=>b.createdTimestamp-a.createdTimestamp);
+}
+
 export class ServerAnalysisService {
   constructor(private readonly settings=new SettingsRepository()){}
 
@@ -96,9 +102,8 @@ export class ServerAnalysisService {
     for(const channel of channels.slice(0,8)){
       let before: string | undefined = undefined;
       for(let page=0;page<6;page++){
-        const batch=await channel.messages.fetch(before?{limit:100,before}:{limit:100});
-        if(!batch.size) break;
-        const messages=[...batch.values()].sort((a,b)=>b.createdTimestamp-a.createdTimestamp);
+        const messages:Message<true>[]=await fetchMessagePage(channel,before);
+        if(!messages.length) break;
         for(const item of messages){
           if(window.after && item.createdAt<window.after) continue;
           const body=[item.content,...item.embeds.flatMap(embed=>[embed.title??'',embed.description??'',...embed.fields.flatMap(field=>[field.name,field.value])])].join('\n');
@@ -110,8 +115,8 @@ export class ServerAnalysisService {
           counts[type]++;
           hits.push({channel:channel.id,id:item.id,type,createdAt:item.createdAt});
         }
-        const oldest=messages[messages.length-1];
-        if(!oldest || batch.size<100) break;
+        const oldest:Message<true>|undefined=messages[messages.length-1];
+        if(!oldest || messages.length<100) break;
         before=oldest.id;
       }
     }
